@@ -50,7 +50,7 @@ def retrieve(
         pool_factor: 候选池大小 = k * pool_factor。
 
     Returns:
-        [{rank, score, mmr_score, paper_id, title, section, page, chunk_id, text, ...}]
+        [{rank, score, paper_id, title, section, page, chunk_id, lang, text}]
     """
     if vectors is None or len(vectors) == 0:
         return []

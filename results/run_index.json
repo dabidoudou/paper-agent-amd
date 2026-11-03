@@ -1,5 +1,5 @@
 {
-  "run_id": "20261103_083116",
+  "run_id": "20261103_083813",
   "meta": {},
   "metrics": {
     "embed_load_seconds": {
@@ -11,7 +11,7 @@
       "unit": "s"
     },
     "chunks_per_second": {
-      "value": 507.9,
+      "value": 486.0,
       "unit": "chunk/s"
     },
     "n_chunks": {

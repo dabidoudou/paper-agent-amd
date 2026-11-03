@@ -109,22 +109,31 @@ def load_pdf_bytes(
     pdf_bytes: bytes,
     paper_id: str,
     meta: dict | None = None,
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> dict:
     """把 PDF 字节流解析成全文/章节/chunk 并写入论文库。
 
     这是"检索到的论文"和"手工添加的论文"共用的唯一入库路径 ——
     保证两者后续行为完全一致（同一份代码、同一套参数）。
+
+    target_tokens / overlap_tokens 为 None 时读取 config 的全局值。
+    （此前这里写死 384/48，导致改 config 的切分参数对入库完全无效 —— N1 的残留。）
     """
     meta = dict(meta or {})
     path, sha1 = library.save_pdf(paper_id, pdf_bytes)
+
+    # 分项计时：t_extract（PDF->文本）与 t_parse（清洗+分节+切块）是算力规划里
+    # "摄入成本"的实测来源，此前完全没有埋点，只能标"未采集"。
+    t_extract0 = time.perf_counter()
     pages = extract_pages(path)
+    extract_s = time.perf_counter() - t_extract0
     if not pages or not any(p.strip() for p in pages):
         raise FetcherError(
             f"{paper_id} 抽取不到任何文本，可能是扫描版 PDF（需 OCR，本项目不处理）"
         )
 
+    t_parse0 = time.perf_counter()
     parsed = parse_paper(
         pages,
         paper_id=paper_id,
@@ -132,6 +141,7 @@ def load_pdf_bytes(
         target_tokens=target_tokens,
         overlap_tokens=overlap_tokens,
     )
+    parse_s = time.perf_counter() - t_parse0
     library.save_fulltext(paper_id, parsed["fulltext"])
     library.save_sections(paper_id, parsed["sections"])
     library.save_chunks(paper_id, parsed["chunks"])
@@ -146,18 +156,25 @@ def load_pdf_bytes(
             "n_pages": parsed["stats"]["n_pages"],
             "n_sections": parsed["stats"]["n_sections"],
             "n_chunks": parsed["stats"]["n_chunks"],
+            "extract_seconds": round(extract_s, 3),
+            "parse_seconds": round(parse_s, 3),
             "status": "loaded",
         },
     )
-    return {"record": record, "stats": parsed["stats"], "sections": parsed["sections"]}
+    return {
+        "record": record,
+        "stats": parsed["stats"],
+        "sections": parsed["sections"],
+        "timing": {"extract_s": round(extract_s, 3), "parse_s": round(parse_s, 3)},
+    }
 
 
 def load_from_candidate(
     library: Library,
     candidate: dict,
     paper_id: str | None = None,
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> dict:
     """从 arXiv 候选条目下载并入库。"""
     paper_id = paper_id or next_paper_id(library, prefix="P")
@@ -186,8 +203,8 @@ def add_local_pdf(
     pdf_path: str | Path,
     paper_id: str | None = None,
     meta: dict | None = None,
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> dict:
     """手工添加本地 PDF（U 前缀）。与检索入库走同一条处理流程。"""
     pdf_path = Path(pdf_path)

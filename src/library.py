@@ -14,7 +14,8 @@
 为什么这样切
 ------------
 摘要属引文性质可以公开，**全文是完整的受版权保护的表达**，不能提交到公开仓库。
-所以仓库里只留"有哪些论文"的注册表，正文由 `fetch_papers.py` 从 arXiv/ACL 重建。
+所以仓库里只留"有哪些论文"的注册表，正文由 `agent.py load`（内部走
+`fetcher.load_from_candidate`）从 arXiv / ACL Anthology 现场重建。
 `library.json` 里记录 sha1 与来源链接，保证重建结果可校验。
 
 论文"单独存储"的含义
@@ -113,6 +114,8 @@ class Library:
             "n_pages": meta.get("n_pages", previous.get("n_pages")),
             "n_sections": meta.get("n_sections", previous.get("n_sections")),
             "n_chunks": meta.get("n_chunks", previous.get("n_chunks")),
+            "extract_seconds": meta.get("extract_seconds", previous.get("extract_seconds")),
+            "parse_seconds": meta.get("parse_seconds", previous.get("parse_seconds")),
             "status": meta.get("status", previous.get("status", "loaded")),
             "added_at": previous.get("added_at") or datetime.now().isoformat(timespec="seconds"),
             "updated_at": datetime.now().isoformat(timespec="seconds"),
