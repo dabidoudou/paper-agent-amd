@@ -1,0 +1,7 @@
+run_id,metric,value,unit
+20261103_083116,embed_load_seconds,0.0,s
+20261103_083116,embed_seconds,0.006,s
+20261103_083116,chunks_per_second,507.9,chunk/s
+20261103_083116,n_chunks,3,count
+20261103_083116,n_papers,2,count
+20261103_083116,index_bytes,6144,byte

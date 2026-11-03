@@ -299,10 +299,18 @@ def chunks_from_sections(
     paper_id: str,
     title: str = "",
     lang: str = "",
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> list[dict]:
-    """在章节内部切分，每个 chunk 带上章节名与页码。"""
+    """在章节内部切分，每个 chunk 带上章节名与页码。
+
+    target_tokens / overlap_tokens 为 None 时取 config 的全局值。
+    """
+    if target_tokens is None or overlap_tokens is None:
+        from config import CHUNK_OVERLAP_TOKENS, CHUNK_TARGET_TOKENS
+
+        target_tokens = CHUNK_TARGET_TOKENS if target_tokens is None else target_tokens
+        overlap_tokens = CHUNK_OVERLAP_TOKENS if overlap_tokens is None else overlap_tokens
     chunks: list[dict] = []
     for sec in sections:
         pieces = chunk_text(
@@ -345,8 +353,8 @@ def parse_paper(
     pages: list[str],
     paper_id: str,
     title: str = "",
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
     cut_references: bool = True,
 ) -> dict:
     """一次完成：清洗 -> 分节 -> 语言判定 -> 切块。

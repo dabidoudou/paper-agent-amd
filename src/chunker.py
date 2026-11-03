@@ -17,6 +17,8 @@ from __future__ import annotations
 import math
 import re
 
+import config
+
 # CJK 统一汉字 + 扩展 A + 日文假名 + 韩文音节
 _CJK = r"\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af"
 _FW_PUNCT = r"，。、；：！？（）《》〈〉「」『』“”‘’—…·"
@@ -117,11 +119,15 @@ def _overlap_tail(sents: list[str], overlap_tokens: int, count_tokens):
 # ── 主入口 ──────────────────────────────────────────────────────────
 def chunk_text(
     text: str,
-    target_tokens: int = 384,
-    overlap_tokens: int = 48,
+    target_tokens: int | None = None,
+    overlap_tokens: int | None = None,
     count_tokens=None,
 ) -> list[str]:
     """把长文本切成语义相邻的块。
+
+    默认值取自 `config.CHUNK_TARGET_TOKENS` / `CHUNK_OVERLAP_TOKENS`，
+    因此在 config.py 里改参数才会真正生效（用 None 哨兵而非绑定默认值，
+    这样运行时修改 config 也能被读到）。
 
     Args:
         text: 原始文本（会自动规范化）。
@@ -133,6 +139,9 @@ def chunk_text(
         块文本列表（顺序与原文一致，不含空块）。
     """
     count = count_tokens or estimate_tokens
+    # 通过 config 模块属性读取（而非 import 时绑定值），这样运行时改 config 也生效
+    target_tokens = config.CHUNK_TARGET_TOKENS if target_tokens is None else target_tokens
+    overlap_tokens = config.CHUNK_OVERLAP_TOKENS if overlap_tokens is None else overlap_tokens
     text = normalize_text(text)
     if not text:
         return []

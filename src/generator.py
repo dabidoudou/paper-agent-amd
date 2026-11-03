@@ -43,8 +43,13 @@ _ANSWER_RULES = (
     "1. 只依据上述资料作答，不要引入资料之外的知识。\n"
     "2. 每条关键结论后用 [编号] 标注依据。\n"
     "3. 若资料覆盖多篇论文，请明确指出它们之间的一致、互补或差异关系。\n"
-    "4. 若资料不足以回答，直接回答「根据提供的资料无法回答」，不要推测。"
+    "4. 资料中可能包含与问题无关的论文；若某条资料对回答没有帮助，请直接忽略，"
+    "不要用它的内容作答（这是检索召回的噪声，不代表它相关）。\n"
+    "5. 若资料不足以回答，直接回答「根据提供的资料无法回答」，不要推测。"
 )
+
+# 流式生成的等待上限：超过即判定为异常，避免主线程永久阻塞
+STREAM_JOIN_TIMEOUT_S = 600
 
 
 def _hit_label(hit: dict) -> str:
@@ -153,17 +158,20 @@ class QwenGenerator:
 
     def __init__(
         self,
-        model_name: str = "Qwen/Qwen2.5-1.5B-Instruct",
-        dtype: str = "bfloat16",
+        model_name: str | None = None,
+        dtype: str | None = None,
         device: str | None = None,
-        max_new_tokens: int = 256,
-        do_sample: bool = False,
+        max_new_tokens: int | None = None,
+        do_sample: bool | None = None,
     ):
-        self.model_name = model_name
-        self.dtype_name = dtype
+        # None 哨兵 -> 运行时读 config，保证改 config.py 真的生效
+        from config import GEN_DO_SAMPLE, GEN_DTYPE, GEN_MAX_NEW_TOKENS, GEN_MODEL
+
+        self.model_name = model_name or GEN_MODEL
+        self.dtype_name = dtype or GEN_DTYPE
         self.device = device
-        self.max_new_tokens = max_new_tokens
-        self.do_sample = do_sample
+        self.max_new_tokens = GEN_MAX_NEW_TOKENS if max_new_tokens is None else max_new_tokens
+        self.do_sample = GEN_DO_SAMPLE if do_sample is None else do_sample
         self._torch = None
         self._model = None
         self._tokenizer = None
@@ -269,7 +277,13 @@ class QwenGenerator:
                 if ttft is None and piece.strip():
                     ttft = time.perf_counter() - t0
                 pieces.append(piece)
-            thread.join()
+            thread.join(timeout=STREAM_JOIN_TIMEOUT_S)
+            if thread.is_alive():
+                # 全项目唯一可能永久阻塞的位置：GPU 挂起时 join() 不返回，
+                # 60 分钟实例会被活活耗死且没有任何错误信息。必须加超时。
+                raise RuntimeError(
+                    f"生成超时：{STREAM_JOIN_TIMEOUT_S}s 内未完成，已放弃等待（避免进程挂死）"
+                )
             if errors:
                 raise RuntimeError("生成失败") from errors["exc"]
             text = "".join(pieces).strip()

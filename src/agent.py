@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -24,7 +25,17 @@ from pathlib import Path
 
 import numpy as np
 
-from config import DATA_DIR, GEN_DTYPE, GEN_MODEL
+from config import (
+    CHUNK_OVERLAP_TOKENS,
+    CHUNK_TARGET_TOKENS,
+    DATA_DIR,
+    GEN_DTYPE,
+    GEN_MODEL,
+    MIN_PAPERS,
+    PER_PAPER_CAP,
+    RESULTS_DIR,
+    RETRIEVE_K,
+)
 from discovery import (
     format_candidate_list,
     latest_candidates,
@@ -37,15 +48,18 @@ from fetcher import add_local_pdf, load_from_candidate
 from generator import build_citations, build_messages, fallback_prompt, format_citations
 from library import Library
 from retrieval import coverage, format_evidence_table, retrieve
+from timing import Metrics
 from vector_store import VectorStore
 
 INDEX_CHUNKS = "chunks.jsonl"
 INDEX_VECTORS = "vectors.npz"
 INDEX_META = "meta.json"
 
-DEFAULT_K = 6
-DEFAULT_PER_PAPER_CAP = 3
-DEFAULT_MIN_PAPERS = 2
+# 全部取自 config，改 config.py 才真正生效（此前这里是硬编码常量，
+# 导致改 RETRIEVE_K / MIN_PAPERS 完全无效，消融实验会记录错误结果）
+DEFAULT_K = RETRIEVE_K
+DEFAULT_PER_PAPER_CAP = PER_PAPER_CAP
+DEFAULT_MIN_PAPERS = MIN_PAPERS
 
 
 class AgentError(RuntimeError):
@@ -163,10 +177,14 @@ class PaperAgent:
         if not chunks:
             raise AgentError("论文库为空或尚未抽取，请先 load 论文")
 
+        # 先把模型加载完、再开始计时：否则冷启动（含首次 kernel 编译）会混进嵌入吞吐。
+        # 实测误差极大 —— 云端把 120.7 chunks/s 误报成 3.6 chunks/s（33 倍）。
+        load_started = time.perf_counter()
+        embedder = self.embedder
+        embed_load_s = time.perf_counter() - load_started
+
         started = time.perf_counter()
-        vectors = self.embedder.encode(
-            [c["text"] for c in chunks], kind="passage", batch_size=16
-        )
+        vectors = embedder.encode([c["text"] for c in chunks], kind="passage")
         embed_s = time.perf_counter() - started
 
         self.index_dir.mkdir(parents=True, exist_ok=True)
@@ -184,13 +202,33 @@ class PaperAgent:
             "dim": int(vectors.shape[1]),
             "backend": store.backend,
             "index_bytes": store.n_bytes,
+            "embed_load_seconds": round(embed_load_s, 3),
             "embed_seconds": round(embed_s, 3),
             "chunks_per_second": round(len(chunks) / embed_s, 1) if embed_s > 0 else None,
+            "chunks_including_load_per_second": (
+                round(len(chunks) / (embed_s + embed_load_s), 1)
+                if (embed_s + embed_load_s) > 0
+                else None
+            ),
         }
         (self.index_dir / INDEX_META).write_text(
             json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         self._chunks, self._vectors = chunks, vectors
+
+        # 指标落盘：此前 timing.Metrics 从未被调用，results/timing.csv 永远不生成
+        try:
+            metrics = Metrics()
+            metrics.record("embed_load_seconds", meta["embed_load_seconds"])
+            metrics.record("embed_seconds", meta["embed_seconds"])
+            metrics.record("chunks_per_second", meta["chunks_per_second"] or 0, unit="chunk/s")
+            metrics.record("n_chunks", len(chunks), unit="count")
+            metrics.record("n_papers", meta["n_papers"], unit="count")
+            metrics.record("index_bytes", meta["index_bytes"], unit="byte")
+            metrics.to_csv(RESULTS_DIR / "timing.csv")
+            metrics.to_json(RESULTS_DIR / "run_index.json")
+        except Exception as exc:  # 指标落盘失败不应影响建库
+            print(f"  [warn] 指标落盘失败：{exc}")
         return meta
 
     def _ensure_index(self) -> None:
@@ -206,9 +244,11 @@ class PaperAgent:
             chunks = [json.loads(line) for line in fh if line.strip()]
         vectors = np.load(str(vectors_path))["vectors"]
 
-        # 库发生变化（新增/删除论文）后索引会过期，按 chunk 数判断
-        current = len(self.library.load_chunks())
-        if len(chunks) != current:
+        # 库发生变化后索引会过期。只比较 chunk 总数不够：同一 paper_id 重新 load
+        # 且块数相同时会误判为"未变化"，于是拿旧向量配新引用 —— 静默错误。
+        # 改用 chunk_id + 文本长度 的指纹做严格比对。
+        current = self.library.load_chunks()
+        if _chunks_fingerprint(chunks) != _chunks_fingerprint(current):
             self.build_index()
             return
         self._chunks, self._vectors = chunks, vectors
@@ -222,10 +262,15 @@ class PaperAgent:
         min_papers: int = DEFAULT_MIN_PAPERS,
     ) -> dict:
         self._ensure_index()
-        started = time.perf_counter()
-        query_vec = self.embedder.encode([question], kind="query")
-        retrieve_s = time.perf_counter() - started
 
+        # 嵌入模型加载也必须排除在检索计时之外（此前它被算进了 retrieve_seconds，
+        # 云端因此把 4.99s 记成"检索耗时"，真实值只有几十毫秒）
+        load_started = time.perf_counter()
+        embedder = self.embedder
+        embed_load_s = time.perf_counter() - load_started
+
+        started = time.perf_counter()
+        query_vec = embedder.encode([question], kind="query")
         hits = retrieve(
             self._chunks,
             self._vectors,
@@ -234,11 +279,14 @@ class PaperAgent:
             per_paper_cap=per_paper_cap,
             min_papers=min_papers,
         )
+        retrieve_s = time.perf_counter() - started
+
         result = {
             "question": question,
             "n_hits": len(hits),
             "hits": hits,
             "coverage": coverage(hits),
+            "embed_load_seconds": round(embed_load_s, 3),
             "retrieve_seconds": round(retrieve_s, 4),
             "citations": build_citations(hits),
             "evidence_table": format_evidence_table(hits),
@@ -254,7 +302,43 @@ class PaperAgent:
 
         gen_result = self.generator.answer(question, hits)
         result.update(gen_result)
+
+        # 生成阶段的指标也落盘，供报告直接引用（此前 Metrics 是死代码）
+        try:
+            metrics = Metrics()
+            metrics.record("embed_load_seconds", result["embed_load_seconds"], unit="s")
+            metrics.record("retrieve_seconds", result["retrieve_seconds"], unit="s")
+            metrics.record("n_hits", result["n_hits"], unit="count")
+            metrics.record("coverage_papers", result["coverage"]["n_papers"], unit="count")
+            for key, unit in (
+                ("prompt_tokens", "tok"),
+                ("out_tokens", "tok"),
+                ("ttft_s", "s"),
+                ("total_s", "s"),
+                ("tok_per_s", "tok/s"),
+            ):
+                if result.get(key) is not None:
+                    metrics.record(f"gen_{key}", result[key], unit=unit)
+            metrics.to_csv(RESULTS_DIR / "timing.csv")
+            metrics.to_json(RESULTS_DIR / "run_ask.json")
+        except Exception as exc:
+            print(f"  [warn] 指标落盘失败：{exc}")
         return result
+
+
+def _chunks_fingerprint(chunks: list[dict]) -> str:
+    """chunk 集的指纹，用于判断索引是否失效。
+
+    只比数量不够：同一 paper_id 重新 load 后块数可能不变而内容已变，
+    那会拿旧向量配新引用。这里把 chunk_id 与文本长度都纳入。
+    """
+    digest = hashlib.sha1()
+    for chunk in chunks:
+        digest.update(str(chunk.get("chunk_id", "")).encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(str(len(chunk.get("text", ""))).encode("utf-8"))
+        digest.update(b"\x01")
+    return digest.hexdigest()
 
 
 # ── 候选挑选 ────────────────────────────────────────────────────────
@@ -329,6 +413,15 @@ def main(argv: list[str] | None = None) -> int:
     p_ask = sub.add_parser("ask", help="提问")
     p_ask.add_argument("question")
     p_ask.add_argument("--k", type=int, default=DEFAULT_K)
+    p_ask.add_argument(
+        "--min-papers",
+        type=int,
+        default=DEFAULT_MIN_PAPERS,
+        help="至少覆盖几篇论文；设为 1 可关闭『强制跨论文』（当问题只涉及一篇时避免引入无关证据）",
+    )
+    p_ask.add_argument(
+        "--per-paper-cap", type=int, default=DEFAULT_PER_PAPER_CAP, help="单篇论文最多贡献几条证据"
+    )
 
     args = parser.parse_args(argv)
     agent = PaperAgent(
@@ -378,7 +471,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(meta, ensure_ascii=False, indent=2))
 
         elif args.cmd == "ask":
-            result = agent.ask(args.question, k=args.k)
+            result = agent.ask(
+                args.question,
+                k=args.k,
+                per_paper_cap=args.per_paper_cap,
+                min_papers=args.min_papers,
+            )
             print(f"\n【问题】{result['question']}")
             print(f"\n检索：命中 {result['n_hits']} 条，覆盖 {result['coverage']['n_papers']} 篇论文"
                   f"（{result['retrieve_seconds']}s）\n")

@@ -26,6 +26,7 @@ INDEX_VECTORS_PATH = DATA_DIR / "index_vectors.npz"   # 只持久化向量，不
 EMBED_MODEL = "intfloat/multilingual-e5-small"
 EMBED_BATCH_SIZE = 16
 EMBED_MAX_LENGTH = 512
+EMBED_DTYPE = "float32"      # 嵌入用 fp32：384 维小模型没必要冒 fp16 的风险
 
 # E5 系列要求：索引用 passage 前缀，查询用 query 前缀
 QUERY_PREFIX = "query: "
@@ -38,7 +39,12 @@ CHUNK_TARGET_TOKENS = 384
 CHUNK_OVERLAP_TOKENS = 48
 
 # ── 检索 ────────────────────────────────────────────────────────────
-TOPK = 3
+TOPK = 3                     # 兼容旧用法（摘要级 demo 的默认 top-k）
+
+# 全文 RAG 的检索参数：agent.py 与 CLI 都从这里取值（改这里才真正生效）
+RETRIEVE_K = 6               # 每次问答注入的证据条数
+PER_PAPER_CAP = 3            # 单篇论文最多贡献几条证据，防止一篇霸榜
+MIN_PAPERS = 2               # 至少覆盖几篇论文；设为 1 即关闭"强制跨论文"
 
 # ── 生成 ────────────────────────────────────────────────────────────
 GEN_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"

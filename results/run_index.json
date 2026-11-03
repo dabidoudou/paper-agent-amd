@@ -1,0 +1,30 @@
+{
+  "run_id": "20261103_083116",
+  "meta": {},
+  "metrics": {
+    "embed_load_seconds": {
+      "value": 0.0,
+      "unit": "s"
+    },
+    "embed_seconds": {
+      "value": 0.006,
+      "unit": "s"
+    },
+    "chunks_per_second": {
+      "value": 507.9,
+      "unit": "chunk/s"
+    },
+    "n_chunks": {
+      "value": 3,
+      "unit": "count"
+    },
+    "n_papers": {
+      "value": 2,
+      "unit": "count"
+    },
+    "index_bytes": {
+      "value": 6144,
+      "unit": "byte"
+    }
+  }
+}

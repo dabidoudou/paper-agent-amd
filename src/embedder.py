@@ -86,19 +86,27 @@ class BertEmbedder:
 
     def __init__(
         self,
-        model_name: str = "intfloat/multilingual-e5-small",
+        model_name: str | None = None,
         device: str | None = None,
         dtype: str = "float32",
-        max_length: int = 512,
-        query_prefix: str = "query: ",
-        passage_prefix: str = "passage: ",
+        max_length: int | None = None,
+        query_prefix: str | None = None,
+        passage_prefix: str | None = None,
     ):
-        self.model_name = model_name
+        # None 哨兵 -> 运行时读 config，保证改 config 真的生效
+        from config import (
+            EMBED_MAX_LENGTH,
+            EMBED_MODEL,
+            PASSAGE_PREFIX,
+            QUERY_PREFIX,
+        )
+
+        self.model_name = model_name or EMBED_MODEL
         self.device = device
         self.dtype_name = dtype
-        self.max_length = max_length
-        self.query_prefix = query_prefix
-        self.passage_prefix = passage_prefix
+        self.max_length = EMBED_MAX_LENGTH if max_length is None else max_length
+        self.query_prefix = QUERY_PREFIX if query_prefix is None else query_prefix
+        self.passage_prefix = PASSAGE_PREFIX if passage_prefix is None else passage_prefix
         self._torch = None
         self._model = None
         self._tokenizer = None
@@ -138,14 +146,19 @@ class BertEmbedder:
         return [prefix + t for t in texts]
 
     def encode(
-        self, texts: list[str], kind: str = "passage", batch_size: int = 16
+        self, texts: list[str], kind: str = "passage", batch_size: int | None = None
     ) -> np.ndarray:
         """返回 [n, dim] 的 L2 归一化向量矩阵。
 
         kind="query" 时加查询前缀，"passage" 时加段落前缀（E5 系列要求）。
+        batch_size=None 时取 config.EMBED_BATCH_SIZE。
         """
         if self._model is None:
             raise RuntimeError("模型未加载，请先调用 load()")
+        if batch_size is None:
+            from config import EMBED_BATCH_SIZE
+
+            batch_size = EMBED_BATCH_SIZE
         torch = self._torch
         prepared = self._prepare(texts, kind)
         out: list[np.ndarray] = []
