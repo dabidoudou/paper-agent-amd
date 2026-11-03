@@ -288,7 +288,7 @@ data/
 
 | 配置 | `prompt_tokens` | `ttft_s` | `out_tokens` | `tok_per_s` | prefill 有效吞吐 |
 |---|---|---|---|---|---|
-| 中文 k=6 | 1,790 | 0.855 | 241 | **22.48** | 1790 / 0.855 ≈ **2,093 tok/s** |
+| 中文 k=6 | 1,790 | 0.855 | 241 | **22.48** | 1790 / 0.855 ≈ **2,094 tok/s** |
 | 英文 k=10 | 2,663 | 1.365 | 176 | 19.82 | 2663 / 1.365 ≈ 1,951 tok/s |
 | 英文 k=3 | 1,046 | 0.500 | 228 | 26.17 | 1046 / 0.500 ≈ 2,092 tok/s |
 
@@ -301,9 +301,9 @@ data/
 | 显存带宽 | **213.2 GB/s** | `preflight.json` `mem_bandwidth_gbs` |
 | Roofline 平衡点 | 30.0e12 / 213.2e9 = **140.7 FLOP/byte** | 推导 |
 | prefill 算术强度 | ≈ T_in = 1790 FLOP/byte → 高于平衡点 **12.7×** → **算力受限** | 推导 |
-| prefill 理论上限 | 30.0e12 / (2×1.54e9) ≈ 9,737 tok/s → 实测 2,093 = **21.5%** | 推导 + 实测 |
+| prefill 理论上限 | 30.0e12 / (2×1.54e9) ≈ **9,740 tok/s** → 实测 **2,094** = **21%** | 推导 + 实测 |
 | decode 算术强度 | 每 token 2 FLOP / 读 2 字节 = **1 FLOP/byte** → 低于平衡点 **141×** → **带宽受限** | 推导 |
-| decode 上限 | 213.2 / 3.08 GB = **69.2 tok/s** → 实测 22.5–26.2 = **32%–38%** | `preflight.json` + 实测 |
+| decode 上限 | 213.2 / 3.08 GB = **69.2 tok/s** → 实测 **19.82–26.17** = **29%–38%** | `preflight.json` + 实测 |
 
 > 一句话结论：**同一个模型，prefill 吃算力、decode 吃带宽。**
 > 优化 prefill 靠算力利用率（矩阵核 / 批处理），优化 decode 只能靠更高的内存带宽 ——
@@ -531,7 +531,7 @@ data/
 | `backend` | str | `faiss` / `numpy` |
 | `index_bytes` | int | 向量字节数（bert 135,168 = 88×384×4；hashing 229,376 = 88×512×4） |
 | `embed_seconds` | float | ⚠️ **含模型加载 + 首次 shader 编译**，实测 24.731 s（缺陷 D2） |
-| `chunks_per_second` | float | ⚠️ 由上项推导，实测 3.6（真实热态 **120.7**，差 33×） |
+| `chunks_per_second` | float | ⚠️ 由上项推导，实测 3.6（真实热态 **120.7**，差 **34×**） |
 
 ---
 
@@ -583,9 +583,16 @@ data/
 | # | 缺陷 | 位置 | 机理 | 实测影响 |
 |---|---|---|---|---|
 | **D1** | `min_papers` **无条件强制跨论文**，向 prompt 注入无关证据 | `retrieval.retrieve`（`src/retrieval.py:86-93`），默认值 `agent.DEFAULT_MIN_PAPERS = 2` | 阶段 1 只要已覆盖论文数 < `min_papers` 就继续取，完全不看 Top-1 是否已遥遥领先。1.5B 模型没有"判断证据相关性"的能力，任何无关证据都会被等权使用 | 三次实测：k=6 中文→编造"GPU 显存不足"；k=10 英文→仍编造，且混入 P01 的推理成本；**k=3 英文→证据 `P03×2+P01×1`（干扰 1/3），答案整段转移到"图像生成的局部扭曲与不一致"** |
-| **D2** | `build_index` 与 `ask` 的计时把**模型加载算进编码/检索耗时** | `agent.build_index`（`src/agent.py:166-170`）、`agent.ask`（`src/agent.py:225-227`） | `time.perf_counter()` 在 `self.embedder.encode(...)` **之前**启动，而 `self.embedder` 是惰性属性，首次访问要 `load()`（+ 首次前向的 shader 编译） | `index` 报 `3.6 chunks/s`，真实热态 **120.7 chunks/s**（差 **33×**）；`ask` 报 `retrieve_seconds = 4.99 s / 6.68 s`，真实检索几十毫秒 |
+| **D2** | `build_index` 与 `ask` 的计时把**模型加载算进编码/检索耗时** | `agent.build_index`（`src/agent.py:166-170`）、`agent.ask`（`src/agent.py:225-227`） | `time.perf_counter()` 在 `self.embedder.encode(...)` **之前**启动，而 `self.embedder` 是惰性属性，首次访问要 `load()`（+ 首次前向的 shader 编译） | `index` 报 `3.6 chunks/s`，真实热态 **120.7 chunks/s**（差 **34×**）；`ask` 报 `retrieve_seconds = 4.99 s / 6.68 s`，真实检索几十毫秒。**✅ 已于 `5335004` 修复** |
 | **D3** | 双栏 PDF 的**标题与正文首行合并**，导致章节名污染 | `fulltext.is_heading` / `split_sections`（`src/fulltext.py:171-209`、`259-293`） | 逐行启发式无法感知版面：PyMuPDF 按文本流返回，标题行与紧随的正文被拼成一行（`4 Experiments used as the base models to imple-`），`_NUM_HEAD` 命中后整行成为章节名 | P02 出现 3 个名为 `Method` 的章节、以及带正文片段的章节名；溯源可读性下降，但检索/回答功能不受影响 |
 | **D4** | 参考文献**仅靠行级启发式**裁剪 | `fulltext.find_references_cut`（`src/fulltext.py:234-256`） | 两条判据：① 行首 `References`/`参考文献`；② 连续 `CITATION_RUN_MIN = 6` 行匹配引用特征。**没有负样本保护**：若正文连续 6 行都含 `(2023)`/`et al.`/`Journal of` 就会被误判为参考文献并截断；反之若参考文献格式特殊（纯 arXiv ID 列表、无年份）则漏裁 | 修复前 P02 泄漏整段 `Journal of Machine Learning Research … Akari Asai …`；修复后裁净，但误裁风险未量化 |
+
+**上表状态**：**D2（计时埋点）已于 commit `5335004` 修复** —— `build_index` / `ask` 现把
+`embed_load_seconds` 从 `embed_seconds` / `retrieve_seconds` 中拆出，模型加载不再混入编码与检索耗时。
+**D1（自适应 `min_papers`）尚未修复**：`min_papers` 仍是硬参数，只是新增了 CLI 开关
+`--min-papers` / `--per-paper-cap` 供人工关闭强制跨论文。
+**D3（双栏版面）与 D4（引用格式）未修复**，属能力边界，已在 `docs/platform_notes.md` 记录。
+**D1/D3/D4 的实测影响数据见 `docs/experiment.md`。**
 
 ### 7.2 我在审查中新发现的问题（8 个）
 
@@ -593,11 +600,24 @@ data/
 
 #### N1 · `config.py` 大部分常量**未接线**，改配置无效
 
+> **状态**：✅ 已于 commit `5335004` 修复（大部分）。
+> `agent` 现从 `config` 读取 `DATA_DIR` / `RESULTS_DIR` / `GEN_MODEL` / `GEN_DTYPE` /
+> `RETRIEVE_K` / `MIN_PAPERS` / `PER_PAPER_CAP`；`embedder` 读 `EMBED_MODEL`；
+> `generator` 读 `GEN_MAX_NEW_TOKENS` / `GEN_DO_SAMPLE`（`generator.py:168`）。
+> **残留**：`CHUNK_TARGET_TOKENS` / `CHUNK_OVERLAP_TOKENS` 虽被 `agent` 导入，但未传给
+> `fetcher.load_from_candidate` / `add_local_pdf`（二者仍用字面量 `384` / `48`；
+> 恰与 config 默认值相同，故当前行为一致，但改 config 仍不会生效）。
+
 - **触发条件**：任何人按 `config.py` 的注释去改 `EMBED_MODEL`、`CHUNK_TARGET_TOKENS`、`GEN_MAX_NEW_TOKENS`、`TOPK` 等"消融参数"。
 - **影响**：**改了完全没效果**。`BertEmbedder.__init__` 自带默认值 `"intfloat/multilingual-e5-small"`，`QwenGenerator.__init__` 自带 `max_new_tokens=256 / do_sample=False`，`fetcher.load_pdf_bytes` 自带 `target_tokens=384 / overlap_tokens=48`，`agent` 自带 `DEFAULT_K=6 / batch_size=16`。18 个常量中只有 `DATA_DIR`、`GEN_MODEL`、`GEN_DTYPE` 真正生效（区分大小写核对）。这会让 E1/E2/E3 消融**做出错误的实验记录**。
 - **建议**：模块默认参数改为 `None`，在 `load()`/调用处 `from config import X` 兜底；或干脆删掉未接线的常量。
 
 #### N2 · `timing.Metrics` 是**死代码**，`results/timing.csv` 永远不会生成
+
+> **状态**：✅ 已于 commit `5335004` 修复。
+> `agent.build_index` 写 `results/timing.csv` + `results/run_index.json`；
+> `agent.ask` 写 `results/timing.csv` + `results/run_ask.json`。
+> 同时把 `embed_load_seconds` 从 `embed_seconds` 中拆出（一并修复了 D2 的计时污染）。
 
 - **触发条件**：运行任何生产命令（`search`/`load`/`index`/`ask`）。
 - **影响**：`src/timing.py` 整套计时设施（`record`/`measure`/`repeat`/`capture_env`/`to_csv`/`to_json`）**只被 `test_batch2.py` 调用**。而 `docs/experiment.md` §5 明确要求"填入 `results/timing.csv`"、`docs/cloud_runbook.md` 的结果回传也提到 `results/timing.csv` —— **这个文件从来没有被生产过**。算力数据实际上靠临时脚本手采。
@@ -605,11 +625,20 @@ data/
 
 #### N3 · 索引失效判定只看 **chunk 总数**，替换论文时会静默用旧向量
 
+> **状态**：✅ 已于 commit `5335004` 修复。
+> 新增 `agent._chunks_fingerprint()`（sha1 摘要），`_ensure_index()` 改为比对**内容指纹**而非行数
+> （`src/agent.py:251`、`329`），替换论文时不再静默复用旧向量。
+
 - **触发条件**：对**已存在的 `paper_id`** 重新 `load`（例如重跑 `load 1`，或 `add --id P01` 覆盖），且新旧 chunk 数**恰好相同**。
 - **影响**：`_ensure_index()` 判断 `len(index_chunks) == len(library.load_chunks())` 成立 → 不重建 → **检索用的是旧文本的向量，而引用来源（chunk 元数据）已经换新**，答案与证据错位。实测 P02 修复清洗规则后 chunk 从 48 变 30 才触发重建；若两次都是 30 则不会重建。
 - **建议**：比对内容指纹（`library.json` 的 `updated_at` 之和、或 chunks.jsonl 的 sha1），而不是行数。
 
 #### N4 · `corpus.py` 在生产代码中**完全未被引用**
+
+> **状态**：**未修复，已记录**。`corpus.py` 被有意保留为「摘要级降级路径 + 测试夹具」，
+> 但生产链路（`agent` / `fetcher` / `fulltext`）仍不引用它，
+> 两套 chunk schema（`corpus.build_chunks` 的 `P01#0` 无 `section`/`page` vs 生产的 `P01#s2c0`）
+> 并存的风险仍在。
 
 - **触发条件**：阅读/维护时以为 `corpus.load_abstracts` / `build_chunks` 是主链路。
 - **影响**：`agent` / `fetcher` / `fulltext` 没有任何一个 import `corpus`；`build_chunks`、`load_abstracts`、`load_queries`、`parse_paper_id`、`paper_index` 只在 `tests/` 里出现。同时 `corpus.build_chunks` 产出的 chunk schema（`chunk_id="P01#0"`、无 `section`/`page`）与生产 schema **不一致** —— 两个 schema 并存是维护陷阱。
@@ -617,11 +646,17 @@ data/
 
 #### N5 · `Library.save()` 的 tmp 文件名**固定**且**无文件锁**
 
+> **状态**：**未修复，已记录**。`tmp` 名仍恒定、无文件锁；
+> 单人单进程的课程 demo 场景未触发，但多进程并行 `load` 会丢注册表记录并留下孤儿目录。
+
 - **触发条件**：两个进程同时操作同一 `data/library/`（如并行 `load` 两批论文，或 Jupyter 里两个 kernel）。
 - **影响**：`self.registry_path.with_suffix(".json.tmp")` 对同一路径恒定 → 两进程写同一个 tmp 文件再 `replace()`，后写者覆盖前写者 → **注册表丢失记录**；更糟的是 `add()` 已经建了目录、`save_pdf` 已经落了 PDF，于是产生"孤儿目录"（`load_chunks()` 只遍历 `ids()`，孤儿目录永久占盘且不可见）。另外 `load_pdf_bytes` 是先 `save_pdf` 再 `extract_pages`，若抽取抛异常，同样留下孤儿 PDF。
 - **建议**：tmp 名加 `os.getpid()`；或用 `filelock`；`load_pdf_bytes` 失败时清理已写文件。
 
 #### N6 · `agent.load()` 的重复检测对**手工添加的论文无效**
+
+> **状态**：**未修复，已记录**。判重仍基于 `arxiv_id`，
+> 而 `add_local_pdf` 写入的 `arxiv_id` 恒为 `None`，同一篇论文仍可能以 `U01` 与 `P04` 双编号入库。
 
 - **触发条件**：先 `agent.py add paper.pdf`（`add_local_pdf` → `arxiv_id` 恒为 `None`），之后又 `search` + `load` 到同一篇 arXiv 论文。
 - **影响**：`known = {p.get("arxiv_id") for p in library.papers.values()}` 里含 `None`，与被加载候选的 `arxiv_id`（如 `"2504.19754"`）不等 → 判定为"新论文" → **同一篇论文以 `U01` 和 `P04` 两个编号入库**，检索时同一段内容出现两次，占用本已紧张的 k 个证据位。
@@ -629,11 +664,19 @@ data/
 
 #### N7 · `QwenGenerator.generate()` 流式路径的 `thread.join()` **无超时**
 
+> **状态**：✅ 已于 commit `5335004` 修复。
+> 新增 `generator.STREAM_JOIN_TIMEOUT_S = 600`，`thread.join(timeout=STREAM_JOIN_TIMEOUT_S)`，
+> 超时后抛出明确错误而不是永久阻塞（`src/generator.py:280-285`）。
+
 - **触发条件**：`model.generate` 在 GPU 上挂起（OOM 后驱动卡死、kernel 死锁）。
 - **影响**：主线程在 `for piece in streamer` 或 `thread.join()` 上**永久阻塞**。在 60 分钟限时实例里这意味着会话报废且无错误信息（子线程异常靠 `errors` dict 回传，但只有 `join()` 返回时才会被检查）。这是本项目唯一"能挂死进程"的路径。
 - **建议**：`thread.join(timeout=...)` + 超时后 `raise`；或给 `generate` 加 `max_wall_seconds`。
 
 #### N8 · `is_table_noise()` 对**中文表格**无效
+
+> **状态**：**未修复，已记录**。`line.split()` 按空白分词，中文表格行 token 数不足 `min_tokens=6`
+> 会直接返回 `False`。触发条件是"中文论文的表格"——本轮云端入库的 3 篇均为英文，
+> 该路径未被实测覆盖，因此风险保留。
 
 - **触发条件**：处理中文论文的表格（无空格分词）。
 - **影响**：`line.split()` 按空白分词，中文表格行 `方法 参数 准确率 召回率` 只有 4 个 token，未达 `min_tokens=6` → 直接返回 `False` → **中文表格整行进入正文**，污染嵌入。英文表格（`PixArt-α 0.6B 74.97 …`）能被过滤，中文不能 —— 这是语料语种导致的非对称失效。
@@ -643,15 +686,17 @@ data/
 
 ### 7.3 修复优先级建议
 
-| 优先级 | 缺陷 | 理由 | 工作量 |
-|---|---|---|---|
-| **P0** | D1（自适应 min_papers） | 直接消除最主要错误源，实测影响答案正确性 | ~30 行 |
-| **P0** | D2（计时埋点） | 数据要进报告，错的数据比没有更糟 | ~10 行 |
-| **P1** | N3（索引指纹） | 静默错误，排查成本高 | ~15 行 |
-| **P1** | N1（config 接线） | 否则消融实验全部无效 | ~30 行 |
-| **P1** | N2（Metrics 接线） | 打通"实测数据 → 报告表格" | ~40 行 |
-| **P2** | N6（sha1 去重）、N5（文件锁）、N7（超时） | 健壮性问题，单人单进程场景暂不触发 | 各 ~10–20 行 |
-| **P3** | D3（版面分析）、D4（引用格式）、N8（中文表格） | 影响质量但不影响可用性 | 大 |
+| 优先级 | 缺陷 | 理由 | 工作量 | 状态 |
+|---|---|---|---|---|
+| **P0** | D1（自适应 min_papers） | 直接消除最主要错误源，实测影响答案正确性 | ~30 行 | ⏳ 未修复（已提供 `--min-papers` 人工规避） |
+| **P0** | D2（计时埋点） | 数据要进报告，错的数据比没有更糟 | ~10 行 | ✅ `5335004` 已修 |
+| **P1** | N3（索引指纹） | 静默错误，排查成本高 | ~15 行 | ✅ `5335004` 已修 |
+| **P1** | N1（config 接线） | 否则消融实验全部无效 | ~30 行 | ✅ `5335004` 已修（`CHUNK_*` 两项残留） |
+| **P1** | N2（Metrics 接线） | 打通"实测数据 → 报告表格" | ~40 行 | ✅ `5335004` 已修 |
+| **P2** | N6（sha1 去重）、N5（文件锁）、N7（超时） | 健壮性问题，单人单进程场景暂不触发 | 各 ~10–20 行 | N7 ✅ 已修；N5/N6 ⏳ 未修复 |
+| **P3** | D3（版面分析）、D4（引用格式）、N8（中文表格）、N4（corpus 双 schema） | 影响质量但不影响可用性 | 大 | ⏳ 未修复 |
+
+> 剩余未修复项均已记录触发条件与影响，其中 **D1 是对答案正确性影响最大的一项**。
 
 ---
 
@@ -661,35 +706,46 @@ data/
 
 | # | 文档位置 | 文档说法 | 代码/实测实际 | 影响 |
 |---|---|---|---|---|
-| 1 | `README.md` 依赖表 | `torch` / `transformers` **由 AMD 平台镜像提供** | 云端镜像**只有 torch**（2.9.1+rocm7.13.0），`transformers`/`tokenizers`/`huggingface_hub`/faiss/pymupdf/pypdf **全部缺失**，必须自行安装 | 🔴 按 README 操作会 `ModuleNotFoundError: transformers`。`requirements.txt` 已修正，README 待改 |
-| 2 | `README.md` 快速开始 | `pip install --only-binary=:all: faiss-cpu pymupdf` | 缺 `transformers` | 🔴 同上 |
-| 3 | `README.md` 命令示例 | 全部写 `python src/agent.py …` | 云端镜像**没有 `python` 命令**，只有 `python3`（`/usr/bin/python3`，Python 3.12.3） | 🟠 照抄会 `python: command not found` |
-| 4 | `README.md` 当前状态表 | "云端预演与算力数据 ⏳ 待执行" | 已执行：`results/preflight.json` 存在，3 篇论文已入库 | 🟠 状态过期 |
-| 5 | `README.md` 当前状态表 | "本地测试（**4 套**，无 torch 依赖）" | 实际 **5 套**，其中 `test_deep_learning.py` **需要 torch + transformers** | 🟠 数量与前提都错 |
-| 6 | `README.md` 测试小节 | "**5 套测试、223 项断言**全部通过" | 实测 **226 项**（35+41+66+50+34） | 🟡 数字过期 |
-| 7 | `README.md` 目录结构 | 只列 `data/`、`src/`、`tests/`、`.gitignore`、`.gitattributes` | 实际还有 `scripts/`、`docs/`、`requirements.txt`、`results/` | 🟡 不完整 |
-| 8 | `README.md` | 未提及 `--embedder hashing` / `--dry-run` 两个关键降级通道 | 二者是"无模型验证"的核心 | 🟡 遗漏最重要的诊断手段 |
-| 9 | `docs/cloud_runbook.md` 第 3 步 | "diff 里**只应出现** faiss-cpu / pymupdf / pypdf" | 实测一次安装引入 18 个包：`transformers`、`tokenizers`、`huggingface_hub`、`pymupdf-layout`、`pymupdf4llm`、`onnxruntime`、`rich`、`typer`、`tabulate`、`protobuf`、`flatbuffers`、`regex`、`markdown-it-py`、`mdurl`、`shellingham`、`annotated-doc` | 🟠 期望值错误，会把正常安装误判为异常 |
-| 10 | `docs/cloud_runbook.md` 第 3 步 | "若出现 **torch** 或 transformers，立即停止" | 这条对 **transformers** 已经过时——`requirements.txt` 现在**必须**装 transformers；只需守住 **torch** 不变 | 🟠 会导致误判 |
-| 11 | `docs/cloud_runbook.md` 第 1/4/5/6 步 | 全部用 `python` | 应为 `python3` | 🟠 |
-| 12 | `docs/cloud_runbook.md` 故障表 | "`TypeError: ... 'torch_dtype'` → **改代码**" | 代码已实现 `_from_pretrained()` 双路径（`embedder.py:34`），实测 transformers 5.22.1 只打 deprecation 警告、不报错 | 🟡 已修复但文档未更新 |
-| 13 | `docs/compute_plan.md` §二、§七 | 18 处 `待填` | 实测数据已齐：带宽 **213.2 GB/s**、bf16 **30.0 TFLOP/s**、fp32 3.2、解码上限 **69.2 tok/s**、实测 **22.5 tok/s**、嵌入吞吐 **120.7 chunks/s**、设备 Radeon 8060S / 20 CU / 64.0 GB | 🔴 未回填，报告最核心的一节还是空的 |
+| 1 | `README.md` 依赖表 | `torch` / `transformers` **由 AMD 平台镜像提供** | 云端镜像**只有 torch**（2.9.1+rocm7.13.0），`transformers`/`tokenizers`/`huggingface_hub`/faiss/pymupdf/pypdf **全部缺失**，必须自行安装 | ✅ **已同步**（README 依赖表已改为「预装 / 必须装」两栏，明确标注） |
+| 2 | `README.md` 快速开始 | `pip install --only-binary=:all: faiss-cpu pymupdf` | 缺 `transformers` | ✅ **已同步**（改为 `python3 -m pip install --user --only-binary=:all: -r requirements.txt`） |
+| 3 | `README.md` 命令示例 | 全部写 `python src/agent.py …` | 云端镜像**没有 `python` 命令**，只有 `python3`（`/usr/bin/python3`，Python 3.12.3） | ✅ **已同步**（README 与 runbook 全部改为 `python3`） |
+| 4 | `README.md` 当前状态表 | "云端预演与算力数据 ⏳ 待执行" | 已执行：`results/preflight.json` 存在，3 篇论文已入库 | ✅ **已同步**（改为「已在 AMD AUP 云端完成」并附实测环境） |
+| 5 | `README.md` 当前状态表 | "本地测试（**4 套**，无 torch 依赖）" | 实际 **5 套**，其中 `test_deep_learning.py` **需要 torch + transformers** | ✅ **已同步**（README 改为「5 套，前 4 套只需 numpy」） |
+| 6 | `README.md` 测试小节 | "**5 套测试、223 项断言**全部通过" | 实测 **226 项**（35+41+66+50+34） | ✅ **已同步**（README 已改为 226） |
+| 7 | `README.md` 目录结构 | 只列 `data/`、`src/`、`tests/`、`.gitignore`、`.gitattributes` | 实际还有 `scripts/`、`docs/`、`requirements.txt`、`results/` | ✅ **已同步**（已补全并标注各目录职责） |
+| 8 | `README.md` | 未提及 `--embedder hashing` / `--dry-run` 两个关键降级通道 | 二者是"无模型验证"的核心 | ✅ **已同步**（新增「诊断与降级通道」表，含 `--k` / `--min-papers` / `--per-paper-cap`） |
+| 9 | `docs/cloud_runbook.md` 第 3 步 | "diff 里**只应出现** faiss-cpu / pymupdf / pypdf" | 实测一次安装引入 18 个包：`transformers`、`tokenizers`、`huggingface_hub`、`pymupdf-layout`、`pymupdf4llm`、`onnxruntime`、`rich`、`typer`、`tabulate`、`protobuf`、`flatbuffers`、`regex`、`markdown-it-py`、`mdurl`、`shellingham`、`annotated-doc` | ✅ **已同步**（runbook 已列出 18 个包的完整清单并注明"这是正常现象"） |
+| 10 | `docs/cloud_runbook.md` 第 3 步 | "若出现 **torch** 或 transformers，立即停止" | 这条对 **transformers** 已经过时——`requirements.txt` 现在**必须**装 transformers；只需守住 **torch** 不变 | ✅ **已同步**（改为"唯一需要守住的是 `diff` 里不能出现 `torch==`"） |
+| 11 | `docs/cloud_runbook.md` 第 1/4/5/6 步 | 全部用 `python` | 应为 `python3` | ✅ **已同步** |
+| 12 | `docs/cloud_runbook.md` 故障表 | "`TypeError: ... 'torch_dtype'` → **改代码**" | 代码已实现 `_from_pretrained()` 双路径（`embedder.py:34`），实测 transformers 5.22.1 只打 deprecation 警告、不报错 | ✅ **已同步**（故障表已改为「代码已兼容，无需改代码」） |
+| 13 | `docs/compute_plan.md` §二、§七 | 18 处数据占位符 | 实测数据已齐：带宽 **213.2 GB/s**、bf16 **30.0 TFLOP/s**、fp32 3.2、解码上限 **69.2 tok/s**、实测 **19.82–26.17 tok/s**、嵌入吞吐 **120.7 chunks/s**、设备 Radeon 8060S / 20 CU / 64.0 GB | ✅ **已同步**（全部回填实测值） |
 | 14 | `docs/compute_plan.md` §一 符号表 | `N`（chunk 总数）"≈ 每篇 25–40" | 实测 3 篇 = 88 块，即 **28–30 / 篇** ✅ 与区间一致 | 🟢 一致 |
-| 15 | `docs/compute_plan.md` §四 | 带宽按 150 / 200 / 256 GB/s 三档估算 | 实测 **213.2 GB/s**，应直接用实测列并删掉估算档 | 🟡 |
-| 16 | `docs/compute_plan.md` §四 | 7B ≈ 11–18 tok/s、14B ≈ 5.4–9.1 tok/s | 用实测带宽算：7B = **15.2 tok/s**、14B = **7.6 tok/s** | 🟡 应替换为实测口径 |
-| 17 | `docs/experiment.md` 全篇 | E1–E4 四组"标准消融" | 云端实际做的是**中/英 × k=6/10/3 三组对照**，暴露的是 D1（干扰项）而非文档假设的 E1–E4 | 🔴 实验设计与实际执行脱节，报告需重写这一节 |
-| 18 | `docs/experiment.md` E3 表 | 列出 `sentence-transformers/all-MiniLM-L6-v2` 作为对照 | 项目**故意不装** sentence-transformers；`--embedder` 只有 `bert`/`hashing` 两个取值，**无法切换嵌入模型** | 🔴 按文档做不出 E3 |
-| 19 | `docs/experiment.md` E2 | "修改 `src/config.py` 的 `GEN_DTYPE` 后重跑" | `GEN_DTYPE` **确实生效**（agent 读取），但 CLI 未暴露 `--dtype`，只能改代码/改 config | 🟡 可行但笨 |
-| 20 | `docs/experiment.md` E4 | "新增一个 `--no-context` 模式" | 代码里**不存在**该模式，CLI 只接受 `search/load/list/candidates/index/add/remove/ask` + `--data-dir/--embedder/--dry-run/--k/--from/--limit/--id` | 🔴 需要新实现 |
-| 21 | `docs/experiment.md` §5 | "填入 `results/timing.csv`" | 该文件**从未被生成**（缺陷 N2：`Metrics` 未接线） | 🔴 |
-| 22 | `docs/experiment.md` §0 | 9 项 `待填` 的算力基线 | 全部可从 `results/preflight.json` 一键回填 | 🟡 |
+| 15 | `docs/compute_plan.md` §四 | 带宽按 150 / 200 / 256 GB/s 三档估算 | 实测 **213.2 GB/s** | ✅ **已同步**（保留三档作为理论对照，并在表下补注「本机实测 213.2 GB/s，对应 1.5B 上限 69.2 tok/s」） |
+| 16 | `docs/compute_plan.md` §四 | 7B ≈ 11–18 tok/s、14B ≈ 5.4–9.1 tok/s | 用实测带宽算：7B = **15.2 tok/s**、14B = **7.6 tok/s** | ✅ **已同步**（compute_plan 与 README 均已用实测口径） |
+| 17 | `docs/experiment.md` 全篇 | E1–E4 四组"标准消融" | 云端实际做的是**中/英 × k=6/10/3 三组对照**，暴露的是 D1（干扰项）而非文档假设的 E1–E4 | ✅ **已同步**（整篇重写为实际做过的四组实验 + 复现命令 + 附录记录"做不出来的实验及原因"） |
+| 18 | `docs/experiment.md` E3 表 | 列出 `sentence-transformers/all-MiniLM-L6-v2` 作为对照 | 项目**故意不装** sentence-transformers；`--embedder` 只有 `bert`/`hashing` 两个取值，**无法切换嵌入模型** | ✅ **已同步**（E3 改为「字面匹配 vs 多语语义」编码器对照，可复现） |
+| 19 | `docs/experiment.md` E2 | "修改 `src/config.py` 的 `GEN_DTYPE` 后重跑" | `GEN_DTYPE` **确实生效**（agent 读取），但 CLI 未暴露 `--dtype`，只能改代码/改 config | ⏳ **未执行**（本轮未做 dtype 三档生成对照；`--dtype` 仍未暴露，列在「未执行的实验」附录） |
+| 20 | `docs/experiment.md` E4 | "新增一个 `--no-context` 模式" | 代码里**不存在**该模式，CLI 只接受 `search/load/list/candidates/index/add/remove/ask` + `--data-dir/--embedder/--dry-run/--k/--from/--limit/--id` | ✅ **已同步**（E4 改为「证据干扰剂量-反应」对照，用现有 `--k` / `--min-papers` 即可复现） |
+| 21 | `docs/experiment.md` §5 | "填入 `results/timing.csv`" | 该文件**从未被生成**（缺陷 N2：`Metrics` 未接线） | ✅ **已同步**（N2 已在 `5335004` 修复，`timing.csv` 现由 `index`/`ask` 生成；本轮云端实测数据已回填进 §5 表） |
+| 22 | `docs/experiment.md` §0 | 9 项数据占位符的算力基线 | 已从 `results/preflight.json` 全部回填 | ✅ **已同步** |
 | 23 | `src/retrieval.py` docstring | Returns 里写含 `mmr_score` | 实际 hit 里**没有** `mmr_score` 字段 | 🟡 实现与注释不一致 |
 | 24 | `src/library.py` docstring | "正文由 `fetch_papers.py` 从 arXiv/ACL 重建" | 仓库里**没有** `fetch_papers.py`；实际重建入口是 `python3 src/agent.py load …`（内部 `fetcher.load_from_candidate`） | 🟡 文件名不存在 |
 | 25 | `src/config.py` docstring | "所有可调参数集中在顶部，做消融实验只需改这里" | 18 个常量只有 3 个接线（缺陷 N1） | 🔴 注释与事实相反 |
-| 26 | `docs/platform_notes.md` §二④ | 参考文献裁剪"已在 `fulltext.split_sections` 按 References 截断" | 实现已演进为 `find_references_cut()`（两条判据 + 引用密度兜底），`split_sections` 只是调用方 | 🟡 函数名不准 |
-| 27 | `docs/platform_notes.md` §二⑤ | 6 项 `[待实测]` | 已可回填（首次 kernel 编译 ≈19 s、60 分钟内可完成全流程等） | 🟡 |
+| 26 | `docs/platform_notes.md` §二④ | 参考文献裁剪"已在 `fulltext.split_sections` 按 References 截断" | 实现已演进为 `find_references_cut()`（两条判据 + 引用密度兜底），`split_sections` 只是调用方 | ✅ **已同步**（已改为 `fulltext.find_references_cut` 并说明两条判据） |
+| 27 | `docs/platform_notes.md` §二⑤ | 6 项未实测的观察项 | 已回填（首次 kernel 编译 ≈19 s、Qwen 下载 4 分 18 秒、60 分钟内可完成全流程等），未采集项明确标注「未采集」 | ✅ **已同步**（§⑤ 表已填，并新增 ⑥–⑪ 共 6 条真实摩擦点） |
 
-**按严重度汇总**：🔴 9 条（会导致操作失败或实验无效）、🟠 6 条（命令照抄会失败）、🟡 12 条（数字/名称过期）。其中 **#1 #2 已在 `requirements.txt` 修正但 README 未同步**，是最容易踩的一条。
+**按严重度汇总（本轮回填后）**：27 条中 **22 条已同步修正**（#1–#13、#15–#18、#20–#22、#26、#27），
+**#14 复核为「一致」**，**仍有 4 条需代码改动**：
+#19（`--dtype` 未暴露，E2 的 dtype 生成对照本轮未执行）、#23（`retrieval.py` 注释提到不存在的 `mmr_score`）、
+#24（`library.py` 注释提到不存在的 `fetch_papers.py`）、#25（`config.py` 注释与 N1 残留不符）。
+其中 **#1 #2 是最容易踩的一条**，已在 `README.md` 与 `requirements.txt` 双处修正。
+
+**本次云端数据回填已同步的条目**：✅ #1–#13、#15–#22、#26、#27 已随 `README.md` /
+`docs/compute_plan.md` / `docs/experiment.md` / `docs/platform_notes.md` / `docs/cloud_runbook.md`
+的更新一并修正；#14 复核后确认「一致」，无需改动。
+**仍未处理**：#23（`retrieval.py` docstring 提到不存在的 `mmr_score`）、#24（`library.py` docstring
+提到不存在的 `fetch_papers.py`）、#25（`config.py` docstring 与 N1 残留）——这三条属源码注释层面，
+本次只改文档、未动代码。
 
 ---
 
