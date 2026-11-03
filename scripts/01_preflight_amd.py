@@ -170,6 +170,26 @@ def check_torch(report: Report) -> dict:
         except Exception as exc:
             report.add(f"{dtype_name} 矩阵乘 4096³", False, f"{type(exc).__name__}: {exc}")
 
+    # ①b 用实测算力反推计算单元数 —— 不要盲信 multi_processor_count
+    #     ROCm 上该字段可能返回 WGP 数（1 WGP = 2 CU）。
+    #     实机：字段报 20，但 30.0 TFLOP/s ÷ (64 SP × 4 FLOP/SP/周期 × 2.9 GHz) ≈ 40，
+    #     与 Radeon 8060S 官方 40 CU 规格吻合 → 字段值应理解为 WGP。
+    bf16_tflops = info.get("matmul_bfloat16_tflops")
+    if bf16_tflops:
+        assumed_clock_ghz = 2.9
+        est_cu = bf16_tflops * 1e12 / (64 * 4 * assumed_clock_ghz * 1e9)
+        info["derived_cu_est"] = round(est_cu, 1)
+        info["derived_cu_assumption"] = f"64 SP/CU, 4 FLOP/SP/cycle, {assumed_clock_ghz} GHz"
+        print(
+            f"    反推算力簇：≈{est_cu:.0f} CU"
+            f"（假设 64 SP/CU、4 FLOP/SP/周期、{assumed_clock_ghz} GHz）"
+        )
+        if info.get("cu_count") and abs(est_cu - info["cu_count"]) > info["cu_count"] * 0.5:
+            print(
+                f"    ⚠ multi_processor_count={info['cu_count']} 与反推值差 2 倍左右，"
+                f"该字段在 ROCm 下很可能是 WGP 数而非 CU 数"
+            )
+
     # ② 数值稳定性 —— 决定生成用什么 dtype
     report.section("4. 数值稳定性（决定 GEN_DTYPE）")
     try:
