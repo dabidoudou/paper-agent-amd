@@ -1,14 +1,11 @@
 # 算力规划（Compute Plan）
 
-> 本文档回答课程要求里的两个问题：**这个 demo 在云端预演时消耗了什么**，
-> 以及 **如果把它扩展成正式的研究 proposal，需要多少算力、瓶颈在哪里**。
->
-> **改写说明**：标注 `【按方向改写】` 的段落是与你具体研究方向的结合点，
-> 其余部分（公式、实测数据、场景外推、平台判断）与方向无关，可直接沿用。
+> 本文档回答两个问题：**这个 demo 在云端预演时消耗了什么**，
+> 以及 **如果把它扩展成正式的研究工作，需要多少算力、瓶颈在哪里**。
 >
 > **数据来源**：本文所有实测值均来自 `results/preflight.json` 与云端三组问答实验，
 > 原始记录见 `docs/experiment.md`。实测环境：AMD AUP Learning Cloud，
-> Radeon 8060S Graphics / 64.0 GB 共享内存 / 20 CU，
+> Radeon 8060S Graphics / 64.0 GB 共享内存 / 20 WGP（40 CU，由算力反推确认），
 > torch 2.9.1+rocm7.13.0、hip 7.13.99004-3309c6114a、transformers 5.22.1、
 > faiss-cpu 1.15.1、pymupdf 2.0、numpy 2.4.6、Python 3.12.3、Linux 6.14.0-1018-oem。
 

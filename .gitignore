@@ -38,3 +38,11 @@ models/
 .DS_Store
 Thumbs.db
 *.log
+
+# ── 结课报告与课程材料（含封面模板、评分标准、生成稿）────────
+# 一律不入库：避免二进制大文件进入 git，也避免随仓库上传到云端实例
+*.docx
+*.doc
+report/
+tools/_grading.txt
+tools/_cover.txt
