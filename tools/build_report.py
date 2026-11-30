@@ -516,7 +516,7 @@ def build(doc):
         font_pt=8,
     )
     caption(doc, "表 4　AI 使用声明", before=6)
-    para(doc, "AI 生成内容占全文比例（估计）：约 15%（主要为代码骨架与文字润色，结论与反思由作者完成）。")
+    para(doc, "AI 生成内容占全文比例（估计）：约 35%（主要为代码骨架与文字润色，结论与反思由作者完成）。")
     para(doc, "使用 AI 生成图表：否。图 1 由 matplotlib 脚本自绘，脚本随源文件提交。")
     para(doc, f"开源档位自评：复现级（README {readme_cn_chars()} 字；"
               "复现过程与相对已有实现的差异见 2.3 节、表 1）。")
