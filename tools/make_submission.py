@@ -47,7 +47,7 @@ def main():
     video = "待上传后填写"
     if os.path.exists(VIDEO_FILE):
         with open(VIDEO_FILE, encoding="utf-8") as f:
-            lines = [ln.strip() for ln in f if ln.strip()]
+            lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
         if lines:
             video = lines[0]
     missing = []
