@@ -526,10 +526,10 @@ data/
 |---|---|---|
 | `built_at` | str | 构建时间 |
 | `embedder` | str | `bert` / `hashing` |
-| `n_papers` / `n_chunks` | int | 规模（实测 bert: 3 / 88） |
+| `n_papers` / `n_chunks` | int | 规模（实测 bert: 3 / 87） |
 | `dim` | int | bert **384**、hashing **512** |
 | `backend` | str | `faiss` / `numpy` |
-| `index_bytes` | int | 向量字节数（bert 135,168 = 88×384×4；hashing 229,376 = 88×512×4） |
+| `index_bytes` | int | 向量字节数（bert 133,632 = 87×384×4；hashing 178,176 = 87×512×4） |
 | `embed_seconds` | float | ⚠️ **含模型加载 + 首次 shader 编译**，实测 24.731 s（缺陷 D2） |
 | `chunks_per_second` | float | ⚠️ 由上项推导，实测 3.6（真实热态 **120.7**，差 **34×**） |
 
@@ -719,7 +719,7 @@ data/
 | 11 | `docs/cloud_runbook.md` 第 1/4/5/6 步 | 全部用 `python` | 应为 `python3` | ✅ **已同步** |
 | 12 | `docs/cloud_runbook.md` 故障表 | "`TypeError: ... 'torch_dtype'` → **改代码**" | 代码已实现 `_from_pretrained()` 双路径（`embedder.py:34`），实测 transformers 5.22.1 只打 deprecation 警告、不报错 | ✅ **已同步**（故障表已改为「代码已兼容，无需改代码」） |
 | 13 | `docs/compute_plan.md` §二、§七 | 18 处数据占位符 | 实测数据已齐：带宽 **213.2 GB/s**、bf16 **30.0 TFLOP/s**、fp32 3.2、解码上限 **69.2 tok/s**、实测 **19.82–26.17 tok/s**、嵌入吞吐 **120.7 chunks/s**、设备 Radeon 8060S / 20 CU / 64.0 GB | ✅ **已同步**（全部回填实测值） |
-| 14 | `docs/compute_plan.md` §一 符号表 | `N`（chunk 总数）"≈ 每篇 25–40" | 实测 3 篇 = 88 块，即 **28–30 / 篇** ✅ 与区间一致 | 🟢 一致 |
+| 14 | `docs/compute_plan.md` §一 符号表 | `N`（chunk 总数）"≈ 每篇 25–40" | 实测 3 篇 = 87 块，即 **29 / 篇** ✅ 与区间一致 | 🟢 一致 |
 | 15 | `docs/compute_plan.md` §四 | 带宽按 150 / 200 / 256 GB/s 三档估算 | 实测 **213.2 GB/s** | ✅ **已同步**（保留三档作为理论对照，并在表下补注「本机实测 213.2 GB/s，对应 1.5B 上限 69.2 tok/s」） |
 | 16 | `docs/compute_plan.md` §四 | 7B ≈ 11–18 tok/s、14B ≈ 5.4–9.1 tok/s | 用实测带宽算：7B = **15.2 tok/s**、14B = **7.6 tok/s** | ✅ **已同步**（compute_plan 与 README 均已用实测口径） |
 | 17 | `docs/experiment.md` 全篇 | E1–E4 四组"标准消融" | 云端实际做的是**中/英 × k=6/10/3 三组对照**，暴露的是 D1（干扰项）而非文档假设的 E1–E4 | ✅ **已同步**（整篇重写为实际做过的四组实验 + 复现命令 + 附录记录"做不出来的实验及原因"） |
@@ -838,7 +838,7 @@ test_* 函数总数 = 25（5+6+6+5+3）
 | `prompt_tokens` 1790 / 2663 / 1046、`ttft_s` 0.855 / 1.365 / 0.500、`tok_per_s` 22.48 / 19.82 / 26.17 | 云端 `agent.py ask` 实测输出 |
 | 相似度 0.799–0.820（zh k=6）、0.806–0.860（en k=10）、0.10–0.12（hashing） | 云端 `agent.py ask --dry-run` 实测输出 |
 | 嵌入热态 120.7 chunks/s、模型加载 5.10 s | 云端 warm-benchmark 脚本实测输出 |
-| 索引 `index_bytes` 135,168（bert 88×384×4）、229,376（hashing 88×512×4） | `agent.py index` 实测输出 |
+| 索引 `index_bytes` 133,632（bert 87×384×4）、178,176（hashing 87×512×4） | `agent.py index` 实测输出 |
 
 ---
 
