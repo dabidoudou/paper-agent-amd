@@ -44,7 +44,8 @@ from discovery import (
     search_arxiv,
 )
 from embedder import build_embedder
-from fetcher import add_local_pdf, load_from_candidate
+from fetcher import add_local_pdf, extract_pages, load_from_candidate
+from fulltext import parse_paper
 from generator import build_citations, build_messages, fallback_prompt, format_citations
 from library import Library
 from retrieval import coverage, format_evidence_table, retrieve
@@ -124,8 +125,17 @@ class PaperAgent:
         return latest_candidates(self.candidates_dir)
 
     # ── ② 入库 ──────────────────────────────────────────────────────
-    def load(self, refs: list[str], candidate_file: str | Path | None = None) -> list[dict]:
-        """refs 可以是候选列表里的序号（"1"）或 arXiv ID（"2402.03216"）。"""
+    def load(
+        self,
+        refs: list[str],
+        candidate_file: str | Path | None = None,
+        force: bool = False,
+    ) -> list[dict]:
+        """refs 可以是候选列表里的序号（"1"）或 arXiv ID（"2402.03216"）。
+
+        force=True 时，对已入库的论文复用本地 PDF 重新解析（不重新下载），
+        使入库步骤可以反复执行而不依赖网络。
+        """
         payload = (
             load_candidates(candidate_file) if candidate_file else self.last_candidates()
         )
@@ -135,23 +145,65 @@ class PaperAgent:
         if not picked:
             raise AgentError(f"没有匹配到候选：{refs}")
 
-        known = {p.get("arxiv_id") for p in self.library.papers.values()}
+        known = {p.get("arxiv_id"): pid for pid, p in self.library.papers.items()}
         loaded: list[dict] = []
         for cand in picked:
-            if cand.get("arxiv_id") in known:
-                print(f"  跳过 {cand['arxiv_id']}（已在库中）")
+            arxiv_id = cand.get("arxiv_id")
+            existing = known.get(arxiv_id)
+
+            # --force：复用已落盘的 PDF 重新解析，不重新下载。
+            # 这样做有两个用处：① 调完清洗/分节规则后无需重下即可重放入库；
+            # ② 演示/录制可以反复执行同一条命令，不触发 arXiv 限流。
+            if existing and force:
+                pdf = self.library.pdf_path(existing)
+                if pdf.exists():
+                    try:
+                        result = self._reparse_pdf(existing, pdf)
+                        print(f"  ↻ {existing} 已用本地 PDF 重新解析（未下载）")
+                        loaded.append(result)
+                        continue
+                    except Exception as exc:
+                        print(f"  重新解析失败 {existing}: {exc}")
+                else:
+                    print(f"  {existing} 无本地 PDF，改为重新下载")
+
+            if existing:
+                print(f"  跳过 {arxiv_id}（已在库中；加 --force 可复用本地 PDF 重新解析）")
                 continue
+
             try:
                 result = load_from_candidate(self.library, cand)
             except Exception as exc:
-                print(f"  失败 {cand.get('arxiv_id')}: {exc}")
+                print(f"  失败 {arxiv_id}: {exc}")
                 continue
-            self.library.papers[result["record"]["paper_id"]]["arxiv_id"] = cand.get("arxiv_id")
+            self.library.papers[result["record"]["paper_id"]]["arxiv_id"] = arxiv_id
             loaded.append(result)
         self.library.save()
         self._chunks = None
         self._vectors = None
         return loaded
+
+    def _reparse_pdf(self, paper_id: str, pdf: Path) -> dict:
+        """用当前清洗/分节规则重新解析已有的 PDF，并覆盖全文、章节与切片。"""
+        record = self.library.get(paper_id) or {}
+        pages = extract_pages(pdf)
+        if not pages or not any(p.strip() for p in pages):
+            raise AgentError(f"{paper_id} 抽取不到文本（可能是扫描版 PDF）")
+        parsed = parse_paper(pages, paper_id=paper_id, title=record.get("title") or "")
+        self.library.save_fulltext(paper_id, parsed["fulltext"])
+        self.library.save_sections(paper_id, parsed["sections"])
+        self.library.save_chunks(paper_id, parsed["chunks"])
+        updated = self.library.add(
+            paper_id,
+            {
+                "title": parsed["title"],
+                "lang": record.get("lang") or parsed["lang"],
+                "n_pages": parsed["stats"]["n_pages"],
+                "n_sections": parsed["stats"]["n_sections"],
+                "n_chunks": parsed["stats"]["n_chunks"],
+            },
+        )
+        return {"record": updated, "stats": parsed["stats"], "sections": parsed["sections"]}
 
     def add_local(self, pdf_path: str | Path, paper_id: str | None = None) -> dict:
         result = add_local_pdf(self.library, pdf_path, paper_id=paper_id)
@@ -398,6 +450,11 @@ def main(argv: list[str] | None = None) -> int:
     p_load = sub.add_parser("load", help="把候选论文下载入库")
     p_load.add_argument("refs", nargs="+", help="候选序号或 arXiv ID")
     p_load.add_argument("--from", dest="candidate_file", default=None)
+    p_load.add_argument(
+        "--force",
+        action="store_true",
+        help="已入库的论文复用本地 PDF 重新解析（不重新下载），便于反复执行",
+    )
 
     sub.add_parser("list", help="查看论文库")
     sub.add_parser("candidates", help="查看最近一次检索结果")
@@ -444,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(format_candidate_list(payload.get("results", [])))
 
         elif args.cmd == "load":
-            loaded = agent.load(args.refs, args.candidate_file)
+            loaded = agent.load(args.refs, args.candidate_file, force=args.force)
             for item in loaded:
                 st = item["stats"]
                 print(

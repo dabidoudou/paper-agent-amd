@@ -1,7 +1,7 @@
 run_id,metric,value,unit
-20261103_083813,embed_load_seconds,0.0,s
-20261103_083813,embed_seconds,0.006,s
-20261103_083813,chunks_per_second,486.0,chunk/s
-20261103_083813,n_chunks,3,count
-20261103_083813,n_papers,2,count
-20261103_083813,index_bytes,6144,byte
+20261130_113614,embed_load_seconds,0.0,s
+20261130_113614,embed_seconds,0.005,s
+20261130_113614,chunks_per_second,630.6,chunk/s
+20261130_113614,n_chunks,3,count
+20261130_113614,n_papers,2,count
+20261130_113614,index_bytes,6144,byte
