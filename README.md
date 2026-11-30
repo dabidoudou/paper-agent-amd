@@ -162,14 +162,6 @@ precision 参数名兼容（`torch_dtype` / `dtype`）、chat template、流式�
 prefill 算术强度 ≈ 1,790 FLOP/byte（平衡点 140.7 的 12.7 倍）→ **算力受限**；
 decode 算术强度 = 1 FLOP/byte（低 141 倍）→ **带宽受限**。
 
-## 演示视频
-
-一段约 3 分钟的无声操作录像，配硬字幕，从空环境走到带页码溯源的问答结果：
-
-> 视频链接：待上传后填写
-
-字幕文本见 [`media/subtitles.srt`](media/subtitles.srt)，可对照复核演示步骤与脚本输出的对应关系。
-
 ## 文档
 
 | 文档 | 内容 |
