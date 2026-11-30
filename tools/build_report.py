@@ -103,7 +103,8 @@ def heading(doc, text, level=1):
     return p
 
 
-def caption(doc, text, before=0):
+def caption(doc, text, before=0, above_table=False):
+    """题注。above_table=True 时把题注移到最近一张表格上方（表题在表上）。"""
     p = doc.add_paragraph()
     pf = p.paragraph_format
     pf.space_before = Pt(before)
@@ -111,6 +112,9 @@ def caption(doc, text, before=0):
     pf.line_spacing = 1.0
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     set_font(p.add_run(text), size=9)
+    if above_table and doc.tables:
+        doc.tables[-1]._tbl.addprevious(p._p)
+        pf.space_after = Pt(3)
     return p
 
 
@@ -336,7 +340,7 @@ def build(doc):
         widths_cm=[2.6, 5.2, 7.0],
         font_pt=8.5,
     )
-    caption(doc, "表 1　四个关键位置的技术选型对照", before=6)
+    caption(doc, "表 1　四个关键位置的技术选型对照", before=6, above_table=True)
     para(doc,
          "与常见公开实现相比，本实践在四个位置做了不同取舍：编码层不外挂句向量封装、"
          "索引层保留纯 numpy 兜底、嵌入模型取多语小型模型而非单语模型、生成模型停在 1.5B。"
@@ -364,7 +368,7 @@ def build(doc):
         widths_cm=[3.4, 5.4, 6.0],
         font_pt=8.5,
     )
-    caption(doc, "表 2　云端实测算力基线", before=6)
+    caption(doc, "表 2　云端实测算力基线", before=6, above_table=True)
     para(doc,
          "由表 2 可以算出两个不同性质的瓶颈。以 bfloat16 的 30.0 TFLOP/s 与 213.2 GB/s 相除，"
          "得到 Roofline 平衡点 140.7 FLOP/byte。**预填充阶段**每处理一个 token 约需 2 次浮点运算，"
@@ -400,7 +404,7 @@ def build(doc):
         widths_cm=[1.2, 3.4, 6.2, 4.0],
         font_pt=8.5,
     )
-    caption(doc, "表 3　四组对照实验与失败案例分析", before=6)
+    caption(doc, "表 3　四组对照实验与失败案例分析", before=6, above_table=True)
     para(doc,
          "这四组问答中，前三组的回答内容都不合格。检索正确之后（英文 10 条，目标论文占据前三），"
          "模型仍在回答中引入证据之外的内容，把另一篇论文的推理成本错误归因为“固定分块导致显存耗尽”；"
@@ -515,7 +519,7 @@ def build(doc):
         widths_cm=[2.2, 3.4, 3.6, 3.6, 3.4],
         font_pt=8,
     )
-    caption(doc, "表 4　AI 使用声明", before=6)
+    caption(doc, "表 4　AI 使用声明", before=6, above_table=True)
     para(doc, "AI 生成内容占全文比例（估计）：约 35%（主要为代码骨架与文字润色，结论与反思由作者完成）。")
     para(doc, "使用 AI 生成图表：否。图 1 由 matplotlib 脚本自绘，脚本随源文件提交。")
     para(doc, f"开源档位自评：复现级（README {readme_cn_chars()} 字；"
