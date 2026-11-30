@@ -20,6 +20,7 @@ import sys
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
@@ -66,18 +67,14 @@ def para(doc, text, size=BODY_PT, cn=CN, bold=False, indent=True,
     if align is not None:
         p.alignment = align
 
-    # 先按加粗切，再在每段内部按引用编号切（引用编号渲染为上标）
-    for seg in re.split(r"(\*\*[^*]+\*\*)", text):
-        if not seg:
+    # 正文不使用加粗：先把 ** 标记去掉，再按引用编号切分（编号渲染为上标）
+    text = text.replace("**", "")
+    pieces = CITE_RE.split(text) if sup_cite else [text]
+    for piece in pieces:
+        if not piece:
             continue
-        is_bold = seg.startswith("**") and seg.endswith("**") and len(seg) > 4
-        body = seg[2:-2] if is_bold else seg
-        pieces = CITE_RE.split(body) if sup_cite else [body]
-        for piece in pieces:
-            if not piece:
-                continue
-            set_font(p.add_run(piece), size=size, cn=cn, bold=bold or is_bold,
-                     sup=bool(sup_cite and CITE_RE.fullmatch(piece)))
+        set_font(p.add_run(piece), size=size, cn=cn, bold=False,
+                 sup=bool(sup_cite and CITE_RE.fullmatch(piece)))
     return p
 
 
@@ -106,12 +103,50 @@ def caption(doc, text, before=0):
     return p
 
 
+def set_three_line(table):
+    """把表格改成学术三线表：只保留顶线、栏目线、底线，无竖线与内横线。"""
+    tbl = table._tbl
+    tblPr = tbl.tblPr
+    for old in tblPr.findall(qn("w:tblBorders")):
+        tblPr.remove(old)
+
+    borders = OxmlElement("w:tblBorders")
+    # 顶线与底线：粗实线
+    for edge in ("top", "bottom"):
+        el = OxmlElement(f"w:{edge}")
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), "12")
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), "000000")
+        borders.append(el)
+    # 左右边框与内部线：全部取消
+    for edge in ("left", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{edge}")
+        el.set(qn("w:val"), "none")
+        el.set(qn("w:sz"), "0")
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), "auto")
+        borders.append(el)
+    tblPr.append(borders)
+
+    # 栏目线：表头行下边框（细实线）
+    if table.rows:
+        for cell in table.rows[0].cells:
+            tcPr = cell._tc.get_or_add_tcPr()
+            for old in tcPr.findall(qn("w:tcBorders")):
+                tcPr.remove(old)
+            tcb = OxmlElement("w:tcBorders")
+            bottom = OxmlElement("w:bottom")
+            bottom.set(qn("w:val"), "single")
+            bottom.set(qn("w:sz"), "6")
+            bottom.set(qn("w:space"), "0")
+            bottom.set(qn("w:color"), "000000")
+            tcb.append(bottom)
+            tcPr.append(tcb)
+
+
 def add_table(doc, header, rows, widths_cm=None, font_pt=9):
     t = doc.add_table(rows=1 + len(rows), cols=len(header))
-    try:
-        t.style = doc.styles["Table Grid"]
-    except KeyError:
-        pass
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = True
     for ci, name in enumerate(header):
@@ -133,6 +168,7 @@ def add_table(doc, header, rows, widths_cm=None, font_pt=9):
         for ci, w in enumerate(widths_cm):
             for row in t.rows:
                 row.cells[ci].width = Cm(w)
+    set_three_line(t)
     return t
 
 
