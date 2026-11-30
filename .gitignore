@@ -13,6 +13,11 @@ data/abstracts.local.jsonl
 data/.extract_cache.json
 results/*.png
 
+# 每次 index / ask 都会重写的指标产物：不跟踪，否则每次 pull 都冲突。
+# 注意 results/preflight.json 属于要留档的实测证据，仍然跟踪。
+results/timing.csv
+results/run_*.json
+
 # 派生索引：可由 `agent.py index` 重建，不入库
 data/index/
 
