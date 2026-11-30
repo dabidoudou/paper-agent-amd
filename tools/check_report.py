@@ -84,18 +84,26 @@ say("OK" if stars <= 0 else "FAIL",
     f"字面 ** 残留: 全文 {text.count('**')} 处，模板占位符 {tmpl.count('**')} 处，本次新增 {max(stars, 0)} 处")
 say("OK" if "$" not in text else "FAIL", f"字面 $ 残留: {text.count('$')}")
 
-# 6 七个固定标题
-h1 = []
+# 6 七个固定标题（按文字匹配，不依赖样式——手工排版后样式 ID 会变，
+#   而机器切段依赖的是标题文字本身）
+all_paras = ["".join(x.text or "" for x in p.iter(W + "t")).strip() for p in doc.iter(W + "p")]
+h1_style = []
 for p in doc.findall(W + "body/" + W + "p"):
     st = p.find(W + "pPr/" + W + "pStyle")
     if st is not None and st.get(W + "val") in ("3",):
         t = "".join(x.text or "" for x in p.iter(W + "t")).strip()
         if t:
-            h1.append(t)
-say("OK" if len(h1) == 7 else "FAIL", f"一级标题 {len(h1)} 个: {h1}")
+            h1_style.append(t)
+say("OK", f"样式为标题 1 的段落 {len(h1_style)} 个（仅供参照，机检以文字为准）")
+
+found = 0
 for want in SEVEN:
-    hit = any(want in h for h in h1)
-    say("OK" if hit else "FAIL", f"  固定标题「{want}」: {'存在' if hit else '缺失'}")
+    hit = [s for s in all_paras if want in s and len(s) <= len(want) + 6]
+    if hit:
+        found += 1
+    say("OK" if hit else "FAIL",
+        f"  固定标题「{want}」: {hit[0] if hit else '缺失'}")
+say("OK" if found == 7 else "FAIL", f"七个固定标题齐备：{found}/7")
 
 # 7 图/表题注与正文引用
 paras = ["".join(x.text or "" for x in p.iter(W + "t")).strip() for p in doc.iter(W + "p")]

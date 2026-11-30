@@ -56,3 +56,11 @@ Thumbs.db
 report/
 tools/_grading.txt
 tools/_cover.txt
+
+# ── 视频／音频：体积大，不入库───────────────
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.wav
+*.mp3
