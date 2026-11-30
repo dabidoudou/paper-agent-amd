@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # 依赖卸载/重装与 torch 完好性核验
 #
-# 目的：演示视频需要拍到真实的安装过程，因此先把 4 个顶层包装卸掉，
-#      正式录制时再重装。这个脚本把"备份 wheel → 卸载 → 重装 → 核验"
-#      串起来，并在每一步前后比对 torch 版本，一旦被动过立刻中止。
+# 用途：验证 requirements.txt 能在一套干净环境里完整装回来。
+#      脚本把「备份 wheel → 卸载 → 重装 → 核验」串起来，并在每一步前后
+#      比对 torch 指纹（版本 + hip + cuda），一旦被动过立刻中止。
 #
 # 用法（在仓库根目录执行）：
 #   bash scripts/10_reinstall_deps.sh backup      # 只备份 wheel（最安全，先跑这个）
-#   bash scripts/10_reinstall_deps.sh uninstall   # 卸载 4 个顶层包（不录）
-#   bash scripts/10_reinstall_deps.sh install     # ★ 正式录制时录这一步 ★
+#   bash scripts/10_reinstall_deps.sh uninstall   # 卸载 4 个顶层包
+#   bash scripts/10_reinstall_deps.sh install     # 重装并核验 torch 未变
 #   bash scripts/10_reinstall_deps.sh verify      # 只核验环境
-#   bash scripts/10_reinstall_deps.sh all         # backup + uninstall + install
+#   bash scripts/10_reinstall_deps.sh all         # backup + uninstall + install + verify
 #
 # 红线：绝不 uninstall / upgrade torch。它是 ROCm 定制构建，
 #      被换成 CUDA/CPU 轮子后 cuda 立即不可用，而实例只有 60 分钟。
@@ -81,7 +81,7 @@ do_uninstall() {
 do_install() {
   local before
   before="$(torch_fingerprint)"
-  c_info "重装（录制时录这段）：pip install --user --only-binary=:all: -r requirements.txt"
+  c_info "重装：pip install --user --only-binary=:all: -r requirements.txt"
   echo "-------------------------------------------------------------"
   if [ -d "$WHEELS" ] && [ "$(ls -1 "$WHEELS" 2>/dev/null | wc -l)" -gt 0 ]; then
     c_info "检测到本地 wheel 缓存，优先离线安装"
@@ -171,7 +171,8 @@ case "${1:-}" in
     do_verify
     ;;
   *)
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    # 打印脚本头部的用法注释（不依赖固定行号）
+    awk 'NR>1 { if (/^#/) print substr($0, 3); else exit }' "$0"
     exit 1
     ;;
 esac

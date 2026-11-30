@@ -153,7 +153,7 @@ class PaperAgent:
 
             # --force：复用已落盘的 PDF 重新解析，不重新下载。
             # 这样做有两个用处：① 调完清洗/分节规则后无需重下即可重放入库；
-            # ② 演示/录制可以反复执行同一条命令，不触发 arXiv 限流。
+            # ② 同一条命令可以反复执行而不触发 arXiv 限流（便于调参后重放）
             if existing and force:
                 pdf = self.library.pdf_path(existing)
                 if pdf.exists():
