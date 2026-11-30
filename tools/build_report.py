@@ -27,6 +27,17 @@ from docx.shared import Cm, Pt, RGBColor
 TPL = "封面模板.docx"
 OUT = os.path.join("report", "结课报告_正文初稿.docx")
 FIG1 = os.path.join("media", "fig1_architecture.png")
+README = "README.md"
+
+
+def readme_cn_chars():
+    """README 的中文字符数（不含标点、空格、英文、数字）。"""
+    try:
+        with io.open(README, encoding="utf-8") as f:
+            return len(re.findall(r"[\u4e00-\u9fff]", f.read()))
+    except OSError:
+        return 0
+
 
 CN, CN_H, LAT = "宋体", "黑体", "Times New Roman"
 BODY_PT = 10.5
@@ -507,7 +518,8 @@ def build(doc):
     caption(doc, "表 4　AI 使用声明", before=6)
     para(doc, "AI 生成内容占全文比例（估计）：约 15%（主要为代码骨架与文字润色，结论与反思由作者完成）。")
     para(doc, "使用 AI 生成图表：否。图 1 由 matplotlib 脚本自绘，脚本随源文件提交。")
-    para(doc, "开源档位自评：复现级（README 1357 字；复现过程与相对已有实现的差异见 2.3 节、表 1）。")
+    para(doc, f"开源档位自评：复现级（README {readme_cn_chars()} 字；"
+              "复现过程与相对已有实现的差异见 2.3 节、表 1）。")
     para(doc,
          "诚信声明：本报告的分析、结论与对策均由作者独立完成，所有引用真实可查；"
          "如有不实，愿承担学术不端责任。", indent=True)
@@ -536,6 +548,31 @@ def count_chinese(doc):
     return len(re.findall(r"[\u4e00-\u9fff]", "".join(buf)))
 
 
+def fix_cover_fields(doc):
+    """校准封面机读区三处字段：学号笔误、类型名称、正文字数（=README 字数）。"""
+    changed = []
+    for p in doc.paragraphs:
+        t = p.text.strip()
+        if t.startswith("学号："):
+            for r in p.runs:
+                m = re.search(r"S\d{9}", r.text)
+                if m and r.text != r.text[: m.end()]:
+                    r.text = r.text[: m.end()]
+                    changed.append("学号笔误已清理")
+        elif t.startswith("类型："):
+            for r in p.runs:
+                if "实践" in r.text:
+                    r.text = "实践轨"
+                    changed.append("类型 -> 实践轨")
+        elif t.startswith("正文字数："):
+            n = str(readme_cn_chars())
+            for r in p.runs:
+                if r.text.strip().isdigit():
+                    r.text = n
+                    changed.append(f"正文字数 -> {n}（README 字数）")
+    return changed
+
+
 if __name__ == "__main__":
     base = sys.argv[1] if len(sys.argv) > 1 else TPL
     out = sys.argv[2] if len(sys.argv) > 2 else OUT
@@ -549,6 +586,8 @@ if __name__ == "__main__":
         if not ok:
             sys.exit("底板里找不到分页符，无法定位正文起点。请改用封面模板作底板。")
         print(f"底板正文已截断（移除 {removed} 个块），封面与自检页保留：{base}")
+    for msg in fix_cover_fields(doc):
+        print(f"封面校准：{msg}")
     build(doc)
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     doc.save(out)

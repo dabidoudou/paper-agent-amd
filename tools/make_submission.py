@@ -18,6 +18,7 @@ TYPE = "实践"
 ZIP_NAME = f"{STUDENT_ID}_{NAME}_{TYPE}_源文件.zip"
 OUT = os.path.join("report", ZIP_NAME)
 REPO = "https://github.com/dabidoudou/paper-agent-amd"
+VIDEO_FILE = "video_link.txt"          # 一行一个视频地址；不存在则写占位
 
 DEFAULT_REPORT = os.path.join("report", "结课报告_正文初稿.docx")
 
@@ -43,10 +44,19 @@ def main():
         sys.exit(f"找不到报告文件：{report}")
 
     os.makedirs("report", exist_ok=True)
+    video = "待上传后填写"
+    if os.path.exists(VIDEO_FILE):
+        with open(VIDEO_FILE, encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+        if lines:
+            video = lines[0]
     missing = []
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        # 仓库链接
-        z.writestr("repo_link.txt", f"代码仓库（公开可访问）：{REPO}\n")
+        # 仓库链接与视频链接
+        z.writestr(
+            "repo_link.txt",
+            f"代码仓库（公开可访问）：{REPO}\n演示视频：{video}\n",
+        )
         # 报告可编辑源文件
         z.write(report, f"report/{os.path.basename(report)}")
         # 其余材料
@@ -65,6 +75,7 @@ def main():
     if missing:
         print("\n⚠ 未找到（已跳过）：" + "、".join(missing))
     print(f"\n仓库链接：{REPO}")
+    print(f"视频链接：{video}")
 
 
 if __name__ == "__main__":
