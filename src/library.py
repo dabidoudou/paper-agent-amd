@@ -111,6 +111,10 @@ class Library:
             "license": meta.get("license", previous.get("license", "")),
             "added_from": meta.get("added_from", previous.get("added_from", "manual")),
             "pdf_sha1": meta.get("pdf_sha1", previous.get("pdf_sha1")),
+            # arxiv_id 必须保留：load() 靠它判断"这篇是否已入库"。
+            # 早期白名单漏了它，导致 _reparse_pdf 重建记录后丢失 arxiv_id，
+            # 再次 --force 时认不出同一篇，退化成重新下载并分配新编号（重复入库）。
+            "arxiv_id": meta.get("arxiv_id", previous.get("arxiv_id")),
             "n_pages": meta.get("n_pages", previous.get("n_pages")),
             "n_sections": meta.get("n_sections", previous.get("n_sections")),
             "n_chunks": meta.get("n_chunks", previous.get("n_chunks")),

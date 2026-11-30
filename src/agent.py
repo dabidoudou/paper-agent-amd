@@ -198,6 +198,7 @@ class PaperAgent:
             {
                 "title": parsed["title"],
                 "lang": record.get("lang") or parsed["lang"],
+                "arxiv_id": record.get("arxiv_id"),
                 "n_pages": parsed["stats"]["n_pages"],
                 "n_sections": parsed["stats"]["n_sections"],
                 "n_chunks": parsed["stats"]["n_chunks"],
