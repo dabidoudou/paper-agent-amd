@@ -3,6 +3,11 @@
 data/papers/*.pdf
 data/fulltext/
 
+# 论文库：只提交注册表 data/library/library.json，
+# 各篇的 paper.pdf / fulltext.txt / sections.json / chunks.jsonl 一律不入库
+# （版权 + 体积；可由 `agent.py load` 或 `agent.py add` 从公开来源重建）
+data/library/*/
+
 # ── 运行时产物（不进版本控制）────────────────────────────────
 data/abstracts.local.jsonl
 data/.extract_cache.json
