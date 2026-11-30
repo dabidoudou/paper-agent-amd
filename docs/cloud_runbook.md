@@ -126,8 +126,8 @@ python3 src/agent.py list
 
 ```
 P01  18 页 / 16 章 / 30 块
-P02  17 页 / 12 章 / 30 块
-P03  15 页 / 13 章 / 28 块     共 3 篇 / 88 块
+P02  17 页 / 10 章 / 29 块
+P03  15 页 / 13 章 / 28 块     共 3 篇 / 87 块
 ```
 
 - **页数 = 1** → PDF 抽取失败（可能是扫描版，或 pymupdf 没装上）
@@ -196,7 +196,7 @@ python3 src/agent.py ask "What problems does fixed-length chunking cause in RAG?
 | 02 | GPU 设备信息 | `python3 -c "import torch;p=torch.cuda.get_device_properties(0);print(torch.cuda.get_device_name(0),p.total_memory//1024**3,'GB',p.multi_processor_count,'CU')"` | Radeon 8060S / 64 GB / 20 CU |
 | 03 | 预检报告（矩阵乘 + 带宽） | `python3 scripts/01_preflight_amd.py` 的 §3–§5 | 3.2 / 30.0 / 31.9 TFLOP/s，213.2 GB/s |
 | 04 | 关键词检索候选列表 | `agent.py search` 输出 | 8 条候选 |
-| 05 | 入库结果（页/章/块数） | `agent.py load` + `agent.py list` | 18·17·15 页 / 88 块 |
+| 05 | 入库结果（页/章/块数） | `agent.py load` + `agent.py list` | 18·17·15 页 / 87 块 |
 | 06 | 检索命中 + 证据表 | `agent.py ask` 前半段 | 6–9 条，覆盖 3 篇 |
 | 07 | 最终回答（带 [1][2] 引用） | `agent.py ask` 后半段 | 22.48 tok/s |
 | 08 | 消融/对照结果 | 见 `docs/experiment.md` | 见 §1/§3/§4 |

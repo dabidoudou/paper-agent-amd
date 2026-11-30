@@ -450,7 +450,7 @@ data/
 | `added_at` / `updated_at` | str | ISO 时间戳 | `Library.add` | 审计 |
 | `arxiv_id` | str | arXiv 编号（**由 `agent.load` 事后补写**） | `agent.PaperAgent.load` | `load` 的重复检测 |
 
-实测内容（3 篇）：P01 18 页/16 章/30 块、P02 17 页/12 章/30 块、P03 15 页/13 章/28 块。
+实测内容（3 篇）：P01 18 页/16 章/30 块、P02 17 页/10 章/29 块、P03 15 页/13 章/28 块。
 
 ### 5.2 `data/library/<PID>/chunks.jsonl`（🚫 不入库，每条一行 JSON）
 
@@ -834,7 +834,7 @@ test_* 函数总数 = 25（5+6+6+5+3）
 |---|---|
 | 带宽 213.2 GB/s、bf16 30.0 TFLOP/s、fp32 3.2、fp16 31.9、解码上限 69.2、peak 570 MB、设备 20 CU / 64.0 GB | `results/preflight.json` → `_torch_info` |
 | transformers 5.22.1、faiss 1.15.1、pymupdf 2.0、numpy 2.4.6、certifi 2026.07.22、hf_hub 2.2.0 | `results/preflight.json` → `_deps` |
-| 3 篇 / 88 块 / 18-16-30、17-12-30、15-13-28 | `data/library/library.json` |
+| 3 篇 / 87 块 / 18-16-30、17-10-29、15-13-28 | `data/library/library.json` |
 | `prompt_tokens` 1790 / 2663 / 1046、`ttft_s` 0.855 / 1.365 / 0.500、`tok_per_s` 22.48 / 19.82 / 26.17 | 云端 `agent.py ask` 实测输出 |
 | 相似度 0.799–0.820（zh k=6）、0.806–0.860（en k=10）、0.10–0.12（hashing） | 云端 `agent.py ask --dry-run` 实测输出 |
 | 嵌入热态 120.7 chunks/s、模型加载 5.10 s | 云端 warm-benchmark 脚本实测输出 |
