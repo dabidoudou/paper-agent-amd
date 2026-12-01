@@ -5,7 +5,7 @@
     python tools/make_submission.py                      # 用默认的报告文件
     python tools/make_submission.py 另一个报告.docx        # 指定填好封面的最终稿
 
-产物：report/S202688155_丁泽新_实践_源文件.zip
+产物：report/S202688155_丁泽新_实践B_源文件.zip
 """
 
 import os
@@ -14,10 +14,12 @@ import zipfile
 
 STUDENT_ID = "S202688155"
 NAME = "丁泽新"
-TYPE = "实践"
+TYPE = "实践B"
 ZIP_NAME = f"{STUDENT_ID}_{NAME}_{TYPE}_源文件.zip"
 OUT = os.path.join("report", ZIP_NAME)
 REPO = "https://github.com/dabidoudou/paper-agent-amd"
+VIDEO = "https://pan.baidu.com/s/1gKvOhJnYkoxq_JHcsPOivA?pwd=n23f"
+VIDEO_CODE = "n23f"
 
 DEFAULT_REPORT = os.path.join("report", "结课报告_正文初稿.docx")
 
@@ -45,8 +47,13 @@ def main():
     os.makedirs("report", exist_ok=True)
     missing = []
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        # 仓库链接
-        z.writestr("repo_link.txt", f"代码仓库（公开可访问）：{REPO}\n")
+        # 仓库链接与视频链接
+        z.writestr(
+            "repo_link.txt",
+            "代码仓库（公开可访问）：" + REPO + "\n"
+            "演示视频（百度网盘）：" + VIDEO + "\n"
+            "演示视频提取码：" + VIDEO_CODE + "\n",
+        )
         # 报告可编辑源文件
         z.write(report, f"report/{os.path.basename(report)}")
         # 其余材料
@@ -65,6 +72,7 @@ def main():
     if missing:
         print("\n⚠ 未找到（已跳过）：" + "、".join(missing))
     print(f"\n仓库链接：{REPO}")
+    print(f"视频链接：{VIDEO}  提取码 {VIDEO_CODE}")
 
 
 if __name__ == "__main__":
